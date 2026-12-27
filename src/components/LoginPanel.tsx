@@ -1,36 +1,36 @@
-import { FormEvent, useState } from "react";
+import { defineComponent, ref, type PropType } from "vue";
 
-type LoginPanelProps = {
-  isBusy: boolean;
-  error: string | null;
-  onSubmit: (username: string, password: string) => Promise<void>;
-};
+export const LoginPanel = defineComponent({
+  props: {
+    isBusy: Boolean,
+    error: String as PropType<string | null>,
+    onLogin: { type: Function as PropType<(username: string, password: string) => Promise<void>>, required: true },
+  },
+  setup(props) {
+    const username = ref("");
+    const password = ref("");
+    const submit = async (event: Event) => {
+      event.preventDefault();
+      if (props.isBusy) return;
+      await props.onLogin(username.value.trim(), password.value);
+      password.value = "";
+    };
 
-export const LoginPanel = ({ isBusy, error, onSubmit }: LoginPanelProps) => {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    await onSubmit(username.trim(), password);
-  };
-
-  return (
-    <section className="panel login-panel">
-      <div className="eyebrow">Connexion</div>
+    return () => (
+    <section class="panel login-panel">
+      <div class="eyebrow">Connexion</div>
       <h1>ShinedeWake</h1>
-      <p className="lede">Compte Shinederu requis.</p>
+      <p class="lede">Compte Shinederu requis.</p>
 
-      <form className="login-form" onSubmit={handleSubmit}>
+      <form class="login-form" onSubmit={submit}>
         <label>
           <span>Identifiant</span>
           <input
             type="text"
-            autoComplete="username"
+            autocomplete="username"
             placeholder="Pseudo ou email"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            disabled={isBusy}
+            v-model={username.value} required
+            disabled={props.isBusy}
           />
         </label>
 
@@ -38,20 +38,20 @@ export const LoginPanel = ({ isBusy, error, onSubmit }: LoginPanelProps) => {
           <span>Mot de passe</span>
           <input
             type="password"
-            autoComplete="current-password"
+            autocomplete="current-password"
             placeholder="Mot de passe"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            disabled={isBusy}
+            v-model={password.value} required
+            disabled={props.isBusy}
           />
         </label>
 
-        <button type="submit" className="primary-button wide-button" disabled={isBusy}>
-          {isBusy ? "Connexion..." : "Se connecter"}
+        <button type="submit" class="primary-button wide-button" disabled={props.isBusy}>
+          {props.isBusy ? "Connexion..." : "Se connecter"}
         </button>
       </form>
 
-      {error ? <p className="notice error">{error}</p> : null}
+      {props.error ? <p class="notice error">{props.error}</p> : null}
     </section>
-  );
-};
+    );
+  },
+});

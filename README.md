@@ -1,6 +1,6 @@
 # ShinedeWake
 
-Frontend React/Vite du panel Wake. Il constitue l'interface unique pour
+Frontend Vue/Vite du panel Wake. Il constitue l'interface unique pour
 reveiller une machine, consulter son agent systeme et demander son extinction.
 
 Documentation mise a jour le 2026-10-08.
@@ -73,7 +73,7 @@ Le deploiement frontend copie uniquement le contenu de `dist\` vers
 ## Structure
 
 - `src\App.tsx`: application complete unique, appareils, agent systeme et actions.
-- `src\main.tsx`: entree React et enregistrement du worker racine en production.
+- `src\main.tsx`: entree Vue et enregistrement du worker racine en production.
 - `index.html`: entree HTML unique avec manifeste et icones PWA.
 - `src\lib\api.ts`: client HTTP Wake unique pour les fonctions machine.
 - `src\lib\authClient.ts`: client auth commun.
@@ -156,7 +156,7 @@ libelle produit est `Cle de liaison agent`; les panneaux visibles utilisent
 
 ## Authentification et permissions
 
-- Auth commune via `Module-Auth-Core` et `Module-Auth-React`.
+- Auth commune via `@shinederu/auth-core` 0.2.0 verrouillé dans `packages/`.
 - Cookie session attendu: `sid` sur `.shinederu.ch`.
 - Le backend Wake reste l'autorite d'acces.
 - Les comptes bannis sont refuses cote API si `users.is_banned` existe.
@@ -260,7 +260,7 @@ principal et le meme identifiant d'installation. Les anciennes icones sous
 
 `/mobile/sw.js` est desormais un tombstone: il supprime uniquement les caches
 mobiles concernes, desinscrit son propre worker et navigue les seuls clients
-de l'ancienne URL `/mobile/` vers `/`. L'entree React nettoie aussi uniquement
+de l'ancienne URL `/mobile/` vers `/`. L'entree Vue nettoie aussi uniquement
 l'ancienne inscription mobile et les stockages legacy de transitions Wake,
 sans effacer les sessions ni les caches d'autres applications.
 
@@ -278,27 +278,21 @@ heberge maintenant la PWA complete.
   contrat d'agent systeme.
 - `Module-Auth-API`: session `sid`, utilisateurs et authentification commune.
 - `Module-Auth-Core`: client auth TypeScript.
-- `Module-Auth-React`: bindings React pour le contexte auth.
 - `App-Corelink-API`: agent et collecteur technique cote serveur; aucune
   dependance navigateur directe.
 
-Le build utilise des alias Vite vers:
-
-- `P:\DEV\GitHub\Module-Auth-Core\src`
-- `P:\DEV\GitHub\Module-Auth-React\src`
+Le client Auth commun est livré dans `packages/` et verrouillé par le lockfile.
 
 ## Configuration
 
 ### Outils frontend
 
-- React et React DOM 19.3, Lucide React 1.48.
-- Vite 8.3, plugin React 6.1 et TypeScript 7.0.
-- Node.js 24 LTS utilise pour les builds, avec les types Node 24.
-- Installer les versions verrouillees avec `npm ci`, puis `npm run build`.
-
-La configuration Vite deduplique React et React DOM pour les modules
-Auth importes depuis les depots voisins. Ne pas modifier ces modules pour
-mettre a jour les dependances de Wake.
+Vue 3, TSX via `@vitejs/plugin-vue-jsx`, TypeScript strict, Vite et Lucide Vue.
+Exécuter `npm ci`, `npm run build`, `npm run test:pwa` et `npm run test:ui`.
+Le dernier test utilise Chromium avec toutes les requêtes simulées. `CHROME_BIN`
+permet de sélectionner un exécutable déjà installé. Le reçu de commande
+reste distinct du ping et du dernier signal de l’agent. Un ping sans réponse
+ne prouve pas l’extinction.
 
 Fichiers publics suivis:
 

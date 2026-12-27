@@ -1,25 +1,25 @@
 {
   "name": "shinede-wake",
+  "version": "0.2.0",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host",
-    "build": "tsc && vite build",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "test:ui": "node --test tests/ui.test.mjs",
     "test:pwa": "node --test tests/pwa.test.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.48.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "@shinederu/auth-core": "file:packages/shinederu-auth-core-0.2.0.tgz",
+    "vue": "3.5.48",
+    "@lucide/vue": "1.95.0"
   },
   "devDependencies": {
-    "@types/node": "^24.13.6",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.1"
+    "@types/node": "26.6.12",
+    "typescript": "5.9.3",
+    "vite": "8.4.5",
+    "playwright": "1.66.1",
+    "@vitejs/plugin-vue-jsx": "5.1.8"
   }
 }

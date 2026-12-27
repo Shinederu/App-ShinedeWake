@@ -1,6 +1,6 @@
 # Guide Agents - ShinedeWake
 
-Ce depot contient le frontend React/Vite du panel Wake, installable en PWA.
+Ce depot contient le frontend Vue/Vite du panel Wake, installable en PWA.
 Wake est l'interface unique pour le reveil, l'observation de l'agent systeme et
 l'arret controle des machines. Le projet doit rester deployable dans
 `P:\PROD\ShinedeWake` uniquement sous forme d'artefacts `dist\`.
@@ -56,12 +56,12 @@ Modifier en DEV, builder, commit/push, puis deployer `dist\` si necessaire.
 ## Structure utile
 
 - `src\App.tsx`: logique et UI complete uniques, navigateur et PWA.
-- `src\main.tsx`: entree React, enregistrement du worker racine en production
+- `src\main.tsx`: entree Vue, enregistrement du worker racine en production
   et nettoyage cible de l'ancienne installation mobile.
 - `src\lib\api.ts`: client Wake unique pour les appareils et actions machine.
 - `src\lib\authClient.ts`: client auth commun.
 - `src\types\api.ts`: contrat Wake, y compris `device.agent`.
-- `src\components\`: composants React.
+- `src\components\`: composants Vue.
 - `src\index.css`: styles.
 - `public\`: assets publics.
 - `public\manifest.json` et `public\icons\`: manifeste et icones de la PWA.
@@ -75,7 +75,7 @@ Modifier en DEV, builder, commit/push, puis deployer `dist\` si necessaire.
 
 ## Auth et permissions
 
-- Auth via `Module-Auth-Core` et `Module-Auth-React`.
+- Auth via `@shinederu/auth-core` 0.2.0 verrouillé dans `packages/`.
 - Cookie session: `sid`.
 - Le frontend reflete `status.can_wake`, `status.can_shutdown`,
   `status.can_manage_devices`, `status.can_manage_users` et le resume
@@ -145,7 +145,7 @@ afficher prematurement une liste vide ni animer le polling silencieux.
   reutiliser l'ancien nettoyage qui desinscrivait le worker racine.
 - `/mobile/sw.js` est un tombstone: purge cible des caches mobiles, desinscription
   du worker mobile et navigation des seuls clients `/mobile/` vers `/`.
-- Le nettoyage de l'entree React cible seulement l'ancienne inscription mobile
+- Le nettoyage de l'entree Vue cible seulement l'ancienne inscription mobile
   et les anciens stockages de transitions Wake; pas les sessions ni les caches
   d'autres applications.
 - Le worker racine utilise `shinedewake-full-shell-<buildhash>` et une liste
@@ -169,15 +169,14 @@ afficher prematurement une liste vide ni animer le polling silencieux.
 
 ## Verifications
 
-Le frontend utilise React 19.3, Vite 8.3 et TypeScript 7.0. Les builds sont
-verifies avec Node.js 24 LTS. Utiliser `npm ci` pour reproduire le lockfile.
-Garder `resolve.dedupe` pour React/React DOM dans la configuration Vite afin
-d'eviter une seconde instance issue des modules Auth voisins.
+Vue 3 + TSX, Vite et TypeScript strict. Installer les versions verrouillées avec
+`npm ci` et utiliser le client Auth distribué dans `packages/`.
 
 ```powershell
 cd P:\DEV\GitHub\App-ShinedeWake
 npm run build
 npm run test:pwa
+npm run test:ui
 node --check dist\sw.js
 node --check public\mobile\sw.js
 git -c safe.directory=* diff --check

@@ -15,6 +15,7 @@ export type WakeDevice = {
   power_state: "online" | "offline" | "unknown";
   power_state_label?: string;
   power_state_reason: string | null;
+  observed_at?: string;
   created_at: string;
   updated_at: string;
 };
