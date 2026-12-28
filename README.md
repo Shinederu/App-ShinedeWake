@@ -403,17 +403,19 @@ Ordre de copie:
 4. publier les workers en dernier. Deployer `dist/sw.js`, jamais directement
    le modele `public/sw.js` qui n'a pas encore sa liste injectee.
 
-Le deploiement est additif: preserver `mobile/index.html`,
-`mobile/manifest.json`, `mobile/sw.js`, `mobile/icons/` et les anciens bundles
-`mobile/assets/` pour les installations pas encore migrees. La nouvelle entree
-mobile ne sert plus la vue simplifiee, mais des clients anciens peuvent encore
-avoir besoin de ses assets pendant leur mise a jour. Ne pas supprimer tout le
-dossier `mobile/` ni utiliser une synchronisation avec suppression automatique.
-
-Un nettoyage des anciens bundles est une operation ulterieure distincte:
-verifier les references, les clients concernes et les chemins exacts avant
-d'archiver les seuls fichiers devenus inutiles hors de `PROD`, de facon
-recuperable.
+La publication statique est additive. Préserver les fichiers de transition
+`mobile/index.html`, `mobile/manifest.json`, `mobile/sw.js` et `mobile/icons/`.
+Pour livrer le site et classer les anciennes ressources, utiliser
+`python -B release_wake.py` depuis `P:\DEV\Tools\ShinedeRelease`. Contrôler
+le plan, les caches et les besoins des anciens clients avant d’ajouter
+`--apply`. Le classement couvre aussi les anciennes archives Corelink.
+La protection de 30 jours des ressources web complète la vérification des
+références, des dépendances et du build sortant. Les seuls scripts et styles
+éligibles sont archivés hors de PROD avec leurs empreintes. Vérifier le
+rendu et les modes de lecture après livraison. En cas de retour, rétablir
+les ressources requises avec `--restore ID` puis utiliser le retour statique
+de `deploy.py` selon le guide de ShinedeRelease. Ne jamais synchroniser
+le site avec suppression récursive des fichiers.
 
 ## Notes de reprise
 

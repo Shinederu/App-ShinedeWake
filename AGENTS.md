@@ -226,13 +226,19 @@ assets et icones avant les fichiers HTML et manifestes. Verifier que tous les
 fichiers de la liste de precache sont presents, puis publier les workers en
 dernier; ne pas deployer le modele `public/sw.js` sans l'injection du build.
 
-Le deploiement est additif: conserver les fichiers de compatibilite
-`mobile/index.html`, `mobile/manifest.json`, `mobile/sw.js`, `mobile/icons/` et
-les anciens `mobile/assets/` encore utiles aux clients non migres. Ne pas
-supprimer recursivement `mobile/`, ni synchroniser avec suppression automatique.
-Un nettoyage ulterieur exige une verification ciblee des references et des
-clients; les bundles devenus inutiles pourront alors etre archives hors de
-`PROD`, de facon recuperable.
+La publication statique est additive. Préserver les fichiers de transition
+`mobile/index.html`, `mobile/manifest.json`, `mobile/sw.js` et `mobile/icons/`.
+Pour livrer le site et classer les anciennes ressources, utiliser
+`python -B release_wake.py` depuis `P:\DEV\Tools\ShinedeRelease`. Contrôler
+le plan, les caches et les besoins des anciens clients avant d’ajouter
+`--apply`. Le classement couvre aussi les anciennes archives Corelink.
+La protection de 30 jours des ressources web complète la vérification des
+références, des dépendances et du build sortant. Les seuls scripts et styles
+éligibles sont archivés hors de PROD avec leurs empreintes. Vérifier le
+rendu et les modes de lecture après livraison. En cas de retour, rétablir
+les ressources requises avec `--restore ID` puis utiliser le retour statique
+de `deploy.py` selon le guide de ShinedeRelease. Ne jamais synchroniser
+le site avec suppression récursive des fichiers.
 
 La migration d'une ancienne PWA exige une connexion et peut demander une
 reouverture; l'ancien cache peut encore apparaitre avant la mise a jour. L'id
