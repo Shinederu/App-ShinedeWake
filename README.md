@@ -172,7 +172,9 @@ libelle produit est `Cle de liaison agent`; les panneaux visibles utilisent
 
 ## Authentification et permissions
 
-- Auth commune via `@shinederu/auth-core` 0.3.0 verrouillé dans `packages/`.
+- Les archives `@shinederu/auth-core` et `@shinederu/auth-vue` 0.4.0 sont verrouillées dans `packages/`. Le panneau utilise le formulaire, les champs et le suivi de session du module Vue.
+- Une connexion confirmée dans un autre onglet Wake, un retour au premier plan ou le rétablissement du réseau entraîne une relecture de `status`. Une expiration ou une déconnexion confirmée efface les fiches et le brouillon de machine. Les onglets d’une même origine s’échangent uniquement le type de changement. Seul le serveur confirme l’identité et les droits.
+- **Quitter** masque immédiatement les machines et annule les lectures en cours. Si la fermeture de session ne peut pas être confirmée, le panneau affiche un avertissement et permet de réessayer. Une panne de la lecture initiale propose aussi une nouvelle tentative. Vérifier ces deux cas avec `npm run test:ui` sur données fictives.
 - La session commune expire après sept jours d’inactivité. Dans le navigateur et la PWA, Auth Core signale à l’API Auth l’ouverture visible et les interactions de l’utilisateur via `sessionActivity`. Les lectures automatiques de l’état des machines ne prolongent pas la session.
 - Cookie session attendu: `sid` sur `.shinederu.ch`.
 - Le backend Wake reste l'autorite d'acces.
@@ -295,6 +297,7 @@ heberge maintenant la PWA complete.
   contrat d'agent systeme.
 - `Module-Auth-API`: session `sid`, utilisateurs et authentification commune.
 - `Module-Auth-Core`: client auth TypeScript.
+- `Module-Auth-Vue` fournit les champs, le formulaire et la synchronisation de session.
 - `App-Corelink-API`: agent et collecteur technique cote serveur; aucune
   dependance navigateur directe.
 

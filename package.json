@@ -11,9 +11,10 @@
     "test:pwa": "node --test tests/pwa.test.mjs"
   },
   "dependencies": {
-    "@shinederu/auth-core": "file:packages/shinederu-auth-core-0.3.0.tgz",
+    "@shinederu/auth-core": "file:packages/shinederu-auth-core-0.4.0.tgz",
     "vue": "3.5.48",
-    "@lucide/vue": "1.95.0"
+    "@lucide/vue": "1.95.0",
+    "@shinederu/auth-vue": "file:packages/shinederu-auth-vue-0.4.0.tgz"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

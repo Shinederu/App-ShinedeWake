@@ -201,6 +201,7 @@ test("combined snapshot, independent signals, expiry and filtered refreshes", as
   // One timer, paused in the background, never overlapping a slow request.
   const visibility = hidden => page.evaluate(value => {
     Object.defineProperty(document, "hidden", {value, configurable:true});
+    Object.defineProperty(document, "visibilityState", {value:value ? "hidden" : "visible", configurable:true});
     document.dispatchEvent(new Event("visibilitychange"));
   },hidden);
   await visibility(true);
@@ -242,6 +243,7 @@ test("combined snapshot, independent signals, expiry and filtered refreshes", as
   assert.match(await age(0).textContent(),/ancienne/);
   // Logout cancels an outstanding GET. A late snapshot cannot repopulate the session.
   hold = {started:Promise.withResolvers(), release:Promise.withResolvers()};
+  await visibility(true);
   await visibility(false);
   await hold.started.promise;
   await page.getByRole("button",{name:"Quitter"}).click();
@@ -251,5 +253,85 @@ test("combined snapshot, independent signals, expiry and filtered refreshes", as
   assert.equal(await page.locator("article.device-card").count(),0);
   assert.equal(requests.length,8);
   for (const entry of requests) assert.deepEqual(entry,["GET","/wake/","status","devices"]);
+  assert.deepEqual(errors,[]);
+});
+
+test("a failed logout hides machines and offers a retry, confirmed changes reach sibling tabs", async t => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_BIN,
+    args: ["--host-resolver-rules=MAP * ~NOTFOUND", "--disable-background-networking"],
+  });
+  t.after(() => browser.close());
+  const context = await browser.newContext({serviceWorkers:"block", offline:true});
+  context.setDefaultTimeout(5000);
+  const local = "https://ui.example.test";
+  const headers = {
+    "Access-Control-Allow-Origin":local, "Access-Control-Allow-Credentials":"true",
+    "Access-Control-Allow-Headers":"content-type", "Access-Control-Allow-Methods":"POST, GET, OPTIONS",
+  };
+  let logged = false;
+  let attempts = 0;
+  let statusDown = true;
+  const errors = [];
+  await context.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin === local && url.pathname === "/") return route.fulfill({path:"dist/index.html"});
+    if (url.origin === local && /^\/assets\/[\w.-]+$/.test(url.pathname))
+      return route.fulfill({path:"dist"+url.pathname});
+    if (url.origin !== "https://api.shinederu.ch") return route.abort();
+    if (req.method() === "OPTIONS") return route.fulfill({status:204,headers});
+    const reply = data => route.fulfill({headers,json:{success:true,data}});
+    if (url.pathname.startsWith("/wake/") && url.searchParams.get("action") === "status") {
+      if (statusDown) return route.abort();
+      return reply({
+        status:{authenticated:logged, user:logged ? {id:7,username:"Demo"} : null, can_wake:logged},
+        devices:logged ? [{id:1,name:"Poste fictif",components:[],power_state:"offline",corelink_machine_key:""}] : [],
+      });
+    }
+    if (!url.pathname.startsWith("/auth/")) return route.abort();
+    const body = req.postDataJSON();
+    if (body.action === "sessionActivity") return reply({active:logged});
+    if (body.action === "login" && body.username === "Demo" && body.password === "fixture") {
+      logged = true;
+      return reply(null);
+    }
+    if (body.action === "logout") {
+      if (++attempts === 1) return route.fulfill({status:503,headers,body:"Maintenance"});
+      if (attempts === 2) return route.abort();
+      logged = false;
+      return reply(null);
+    }
+    return route.abort();
+  });
+  const page = await context.newPage(), other = await context.newPage();
+  for (const tab of [page,other]) tab.on("pageerror",error => errors.push(error.message));
+  const login = tab => tab.getByRole("button",{name:"Se connecter"});
+  const machine = tab => tab.getByText("Poste fictif",{exact:true});
+  await page.goto(local);
+  await page.getByRole("alert").filter({hasText:/vérifier la session/}).waitFor();
+  statusDown = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await login(page).waitFor();
+  await other.goto(local);
+  await login(other).waitFor();
+  assert.equal(await page.locator(".login-form").getAttribute("method"),"post");
+  await page.getByLabel("Identifiant").fill(" Demo ");
+  await page.getByLabel("Mot de passe").fill("fixture");
+  await login(page).click();
+  await machine(page).waitFor();
+  await machine(other).waitFor();
+  await page.getByRole("button",{name:"Quitter"}).click();
+  const retry = page.getByRole("button",{name:"Réessayer la déconnexion"});
+  for (const count of [1,2]) {
+    await page.getByRole("alert").filter({hasText:/Déconnexion non confirmée/}).waitFor();
+    assert.equal(attempts,count);
+    assert.equal(await login(page).count(),0);
+    assert.equal(await machine(page).count(),0);
+    assert.equal(await machine(other).isVisible(),true);
+    await retry.click();
+  }
+  await login(page).waitFor();
+  await login(other).waitFor();
+  assert.equal(attempts,3);
   assert.deepEqual(errors,[]);
 });

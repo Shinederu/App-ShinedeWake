@@ -1,4 +1,5 @@
 import { defineComponent, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { createAuthSession, type useAuthForm } from "@shinederu/auth-vue";
 import { authClient as auth } from "@/lib/authClient";
 import {
   Activity,
@@ -396,6 +397,9 @@ export default defineComponent({
       devices: [] as WakeDevice[],
       isBooting: true,
       isAuthenticating: false,
+      isLoggingOut: false,
+      logoutError: null as string | null,
+      statusUnavailable: false,
       isRefreshing: false,
       isLoadingDevices: false,
       devicesError: null as string | null,
@@ -480,6 +484,19 @@ export default defineComponent({
       resetForm();
     };
 
+    const closePanel = () => {
+      invalidateInFlightRequests();
+      clearDeviceAccess();
+      state.status = null;
+      state.notice = null;
+      state.isRefreshing = false;
+      state.isLoadingDevices = false;
+      state.isBooting = false;
+      state.statusUnavailable = false;
+      state.logoutError = null;
+      state.loginError = null;
+    };
+
     const loadData = async (showRefreshState = false, showErrors = true) => {
       if (activeRead) {
         if (showRefreshState) {
@@ -508,26 +525,15 @@ export default defineComponent({
           return;
         }
 
-        if (!statusResponse.ok || !statusResponse.data) {
-          state.status = {
-            authenticated: false,
-            can_wake: false,
-            can_shutdown: false,
-            can_manage: false,
-            can_manage_devices: false,
-            can_manage_users: false,
-            is_global_admin: false,
-            user: null,
-          };
-          clearDeviceAccess();
-          if (showErrors && statusResponse.error) {
-            state.notice = { kind: "error", text: statusResponse.error };
-          }
+        if (!statusResponse.ok || typeof statusResponse.data?.status.authenticated !== "boolean") {
+          closePanel();
+          state.statusUnavailable = statusResponse.status !== 401;
           return;
         }
 
         // A different account may have signed in on another tab during polling.
         const { status, devices } = statusResponse.data;
+        state.statusUnavailable = false;
         if (state.status?.user?.id !== status.user?.id) clearDeviceAccess();
         state.status = status;
 
@@ -535,6 +541,7 @@ export default defineComponent({
           clearDeviceAccess();
           return;
         }
+        state.loginError = null;
 
         if (!status.can_manage_devices) {
           resetForm();
@@ -605,20 +612,29 @@ export default defineComponent({
     const refresh = () => {
       window.clearTimeout(nextRefresh);
       // A write always forces a fresh read on completion. Do not race it with a poll.
-      if (state.status?.authenticated && !document.hidden && !state.isRefreshing &&
+      if (!document.hidden && !state.isRefreshing && !state.isAuthenticating &&
+          !state.isLoggingOut && !state.logoutError &&
           state.activeWakeId === null && state.activeShutdownId === null &&
           state.deletingDeviceId === null && !state.isSavingDevice) {
         void loadData(false, false);
       }
     };
+    const session = createAuthSession(auth, {
+      onResume: refresh,
+      onExpired: () => {
+        // Anonymous visits also receive active:false. Keep the current sign-in form intact.
+        if (state.status?.authenticated || state.logoutError) closePanel();
+      },
+    });
+    onUnmounted(session.start());
     onMounted(() => {
       void loadData();
-      document.addEventListener("visibilitychange", refresh);
+      window.addEventListener("online", refresh);
     });
     onUnmounted(() => {
       invalidateInFlightRequests();
       window.clearInterval(ageTimer);
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
     });
     watch(() => state.notice, (message, _, cleanup) => {
       if (!message) return;
@@ -626,28 +642,29 @@ export default defineComponent({
       cleanup(() => window.clearTimeout(timer));
     });
 
-    const handleLogin = async (username: string, password: string) => {
-      if (!username || !password) {
-        state.loginError = "Le pseudo/email et le mot de passe sont obligatoires.";
-        return;
-      }
-
+    const handleLogin = async (login: ReturnType<typeof useAuthForm>["login"]) => {
+      if (state.isAuthenticating) return;
       state.isAuthenticating = true;
       state.loginError = null;
       invalidateInFlightRequests();
       const loginEpoch = requestEpoch;
 
       try {
-        const response = await auth.login({ username, password });
+        const response = await login();
         if (requestEpoch !== loginEpoch) {
           return;
         }
         if (!response.ok) {
-          state.loginError = response.error ?? "Connexion refusee.";
+          state.loginError = response.error || "Connexion refusée.";
           return;
         }
 
         await loadData();
+        if (requestEpoch !== loginEpoch) return;
+        if (!state.status?.authenticated) {
+          state.loginError = "Session non confirmée. Réessayez de vous connecter.";
+          return;
+        }
         state.notice = { kind: "success", text: "Session ouverte." };
       } finally {
         state.isAuthenticating = false;
@@ -655,29 +672,20 @@ export default defineComponent({
     };
 
     const handleLogout = async () => {
-      invalidateInFlightRequests();
-      clearDeviceAccess();
-      state.isRefreshing = true;
+      if (state.isLoggingOut) return;
+      closePanel();
+      state.isLoggingOut = true;
 
       try {
-        await auth.logout();
+        // Hide all machine data immediately. Only a confirmed logout shows the login screen.
+        const result = await session.logout();
+        if (!result.ok && result.status !== 401) {
+          state.logoutError = result.error || "Déconnexion non confirmée. Réessayez.";
+        }
+      } catch {
+        state.logoutError = "Déconnexion non confirmée. Réessayez.";
       } finally {
-        invalidateInFlightRequests();
-        resetForm();
-        state.devices = [];
-        state.devicesError = null;
-        state.status = {
-          authenticated: false,
-          can_wake: false,
-          can_shutdown: false,
-          can_manage: false,
-          can_manage_devices: false,
-          can_manage_users: false,
-          is_global_admin: false,
-          user: null,
-        };
-        state.isRefreshing = false;
-        state.isLoadingDevices = false;
+        state.isLoggingOut = false;
       }
     };
 
@@ -915,6 +923,26 @@ export default defineComponent({
           ) : null}
         </header>
       );
+
+      if (state.isLoggingOut || state.logoutError || state.statusUnavailable) {
+        return (
+          <main class="app-frame auth-frame">
+            {renderShellHeader()}
+            <section class="panel login-panel">
+              {state.isLoggingOut ? <p role="status">Déconnexion en cours…</p> : (
+                <>
+                  <p role="alert" class="notice error">{state.logoutError ||
+                    "Impossible de vérifier la session. Vérifiez votre connexion."}</p>
+                  <button type="button" class="primary-button wide-button" disabled={isRefreshing}
+                    onClick={() => state.logoutError ? handleLogout() : loadData(true)}>
+                    {state.logoutError ? "Réessayer la déconnexion" : "Réessayer"}
+                  </button>
+                </>
+              )}
+            </section>
+          </main>
+        );
+      }
 
       if (isBooting) {
         return (

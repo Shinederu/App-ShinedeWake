@@ -1,20 +1,17 @@
-import { defineComponent, ref, type PropType } from "vue";
+import { defineComponent, type PropType } from "vue";
+import { AuthField, AuthForm, useAuthForm } from "@shinederu/auth-vue";
+import { authClient } from "@/lib/authClient";
+
+type Login = ReturnType<typeof useAuthForm>["login"];
 
 export const LoginPanel = defineComponent({
   props: {
     isBusy: Boolean,
     error: String as PropType<string | null>,
-    onLogin: { type: Function as PropType<(username: string, password: string) => Promise<void>>, required: true },
+    onLogin: { type: Function as PropType<(login: Login) => Promise<void>>, required: true },
   },
   setup(props) {
-    const username = ref("");
-    const password = ref("");
-    const submit = async (event: Event) => {
-      event.preventDefault();
-      if (props.isBusy) return;
-      await props.onLogin(username.value.trim(), password.value);
-      password.value = "";
-    };
+    const { username, password, login } = useAuthForm(authClient);
 
     return () => (
     <section class="panel login-panel">
@@ -22,35 +19,23 @@ export const LoginPanel = defineComponent({
       <h1>ShinedeWake</h1>
       <p class="lede">Compte Shinederu requis.</p>
 
-      <form class="login-form" onSubmit={submit}>
+      <AuthForm class="login-form" onSubmit={() => props.onLogin(login)} pending={props.isBusy}>
         <label>
           <span>Identifiant</span>
-          <input
-            type="text"
-            autocomplete="username"
-            placeholder="Pseudo ou email"
-            v-model={username.value} required
-            disabled={props.isBusy}
-          />
+          <AuthField kind="username" placeholder="Pseudo ou email" v-model={username.value} disabled={props.isBusy} />
         </label>
 
         <label>
           <span>Mot de passe</span>
-          <input
-            type="password"
-            autocomplete="current-password"
-            placeholder="Mot de passe"
-            v-model={password.value} required
-            disabled={props.isBusy}
-          />
+          <AuthField kind="password" placeholder="Mot de passe" v-model={password.value} disabled={props.isBusy} />
         </label>
 
         <button type="submit" class="primary-button wide-button" disabled={props.isBusy}>
           {props.isBusy ? "Connexion..." : "Se connecter"}
         </button>
-      </form>
+      </AuthForm>
 
-      {props.error ? <p class="notice error">{props.error}</p> : null}
+      {props.error ? <p role="alert" class="notice error">{props.error}</p> : null}
     </section>
     );
   },
