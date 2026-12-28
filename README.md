@@ -172,7 +172,8 @@ libelle produit est `Cle de liaison agent`; les panneaux visibles utilisent
 
 ## Authentification et permissions
 
-- Auth commune via `@shinederu/auth-core` 0.2.0 verrouillé dans `packages/`.
+- Auth commune via `@shinederu/auth-core` 0.3.0 verrouillé dans `packages/`.
+- La session commune expire après sept jours d’inactivité. Dans le navigateur et la PWA, Auth Core signale à l’API Auth l’ouverture visible et les interactions de l’utilisateur via `sessionActivity`. Les lectures automatiques de l’état des machines ne prolongent pas la session.
 - Cookie session attendu: `sid` sur `.shinederu.ch`.
 - Le backend Wake reste l'autorite d'acces.
 - Les comptes bannis sont refuses cote API si `users.is_banned` existe.

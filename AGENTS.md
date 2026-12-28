@@ -75,7 +75,7 @@ Modifier en DEV, builder, commit/push, puis deployer `dist\` si necessaire.
 
 ## Auth et permissions
 
-- Auth via `@shinederu/auth-core` 0.2.0 verrouillé dans `packages/`.
+- Auth via `@shinederu/auth-core` 0.3.0 verrouillé dans `packages/`. Conserver le suivi d’activité humaine au démarrage, indépendamment des lectures automatiques.
 - Cookie session: `sid`.
 - Le frontend reflete `status.can_wake`, `status.can_shutdown`,
   `status.can_manage_devices`, `status.can_manage_users` et le resume

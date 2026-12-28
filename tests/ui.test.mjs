@@ -39,6 +39,7 @@ test("session and project under mobile and desktop viewports, fully mocked", asy
     if (action === "login") authenticated = true;
     if (action === "logout") authenticated = false;
     const reply = data => route.fulfill({ headers, json: { success: true, data } });
+    if (action === "sessionActivity") return reply({ active: authenticated });
     if (path.includes("/auth/")) return reply({ user });
     if (action === "status") return reply({ status: {
       authenticated, user, can_wake: true, can_shutdown: true, can_manage_users: true, can_manage_devices: true,
@@ -59,6 +60,7 @@ test("session and project under mobile and desktop viewports, fully mocked", asy
   await page.getByRole("button", { name: "Se connecter" }).click();
   const noOverflow = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.getByText("Ordinateur 1").waitFor();
+  assert.ok(calls.includes("sessionActivity"), "activity works without browser storage");
   assert.equal(calls.filter(action => action === "listDevices").length,1, "old API needs a second GET");
   await noOverflow();
   const wake = page.getByRole("button",{name:"Réveiller"});
@@ -149,7 +151,8 @@ test("combined snapshot, independent signals, expiry and filtered refreshes", as
         "Access-Control-Allow-Origin": local, "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
       };
-      return route.fulfill({ headers, json:{success:true, data:{user:null}} });
+      const data = request.postDataJSON()?.action === "sessionActivity" ? {active:true} : {user:null};
+      return route.fulfill({ headers, json:{success:true, data} });
     }
     requests.push([request.method(),url.pathname,url.searchParams.get("action"),url.searchParams.get("include")]);
     const body = JSON.stringify({success:true, data:snapshot});
