@@ -190,6 +190,10 @@ const getComponentOption = (type: WakeComponentType): ComponentOption => {
   return COMPONENT_OPTIONS.find((option) => option.type === type) ?? COMPONENT_OPTIONS[COMPONENT_OPTIONS.length - 1];
 };
 
+const dateTime = new Intl.DateTimeFormat("fr-CH", { dateStyle: "medium", timeStyle: "short" });
+const gigabytes = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 0 });
+const terabytes = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 2 });
+
 const formatDateTime = (value: string | null): string => {
   if (!value) {
     return "Jamais";
@@ -200,10 +204,7 @@ const formatDateTime = (value: string | null): string => {
     return value;
   }
 
-  return new Intl.DateTimeFormat("fr-CH", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
+  return dateTime.format(date);
 };
 
 const sanitizeMacInput = (value: string): string => {
@@ -340,9 +341,7 @@ const formatStorageUsage = (metrics: WakeAgentMetrics | null | undefined): strin
     const useTerabytes = total >= 1_000_000_000_000;
     const divisor = useTerabytes ? 1_000_000_000_000 : 1_000_000_000;
     const unit = useTerabytes ? "To" : "Go";
-    const formatter = new Intl.NumberFormat("fr-CH", {
-      maximumFractionDigits: useTerabytes ? 2 : 0,
-    });
+    const formatter = useTerabytes ? terabytes : gigabytes;
 
     return `${formatter.format(used / divisor)} ${unit} / ${formatter.format(total / divisor)} ${unit}`;
   }
@@ -485,6 +484,8 @@ export default defineComponent({
           return;
         }
 
+        // A different account may have signed in on another tab during polling.
+        if (state.status?.user?.id !== statusResponse.data.user?.id) clearDeviceAccess();
         state.status = statusResponse.data;
 
         if (!statusResponse.data.authenticated) {
@@ -671,6 +672,7 @@ export default defineComponent({
 
     const handleSubmitDevice = async (event: Event) => {
       event.preventDefault();
+      if (state.isSavingDevice || state.deletingDeviceId !== null) return;
 
       const incompleteComponent = state.form.components.find(
         (component) => component.label.trim() === "" && component.details.trim() !== ""
@@ -713,6 +715,7 @@ export default defineComponent({
     };
 
     const handleDeleteDevice = async (deviceId: number) => {
+      if (state.isSavingDevice || state.deletingDeviceId !== null) return;
       if (!window.confirm("Supprimer cette machine du panel ?")) {
         return;
       }

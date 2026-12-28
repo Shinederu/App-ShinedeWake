@@ -60,10 +60,9 @@ const request = async <T>(method: string, action: string, payload?: Record<strin
       method,
       credentials: "include",
       cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
+      headers: method === "GET"
+        ? { Accept: "application/json" }
+        : { Accept: "application/json", "Content-Type": "application/json" },
       body: method === "GET" ? null : JSON.stringify(payload ?? {}),
     });
   } catch {
@@ -83,12 +82,12 @@ const request = async <T>(method: string, action: string, payload?: Record<strin
     data = null;
   }
 
-  if (!response.ok) {
+  if (!response.ok || !data || typeof data !== "object" || !("success" in data) || data.success !== true) {
     return {
       ok: false,
       status: response.status,
       data,
-      error: getErrorMessage(data, response.statusText || "Request failed"),
+      error: getErrorMessage(data, "Réponse de l’API Wake invalide."),
     };
   }
 
@@ -115,13 +114,13 @@ export const wakeApi = {
 
   async listDevices(): Promise<ApiResult<WakeDevice[]>> {
     const result = await request<WakeDevicesResponse>("GET", "listDevices");
-    const devices = result.data?.data?.devices ?? [];
+    const devices = result.data?.data?.devices;
 
     return {
-      ok: result.ok,
+      ok: result.ok && Array.isArray(devices),
       status: result.status,
-      data: devices,
-      error: result.error,
+      data: Array.isArray(devices) ? devices : null,
+      error: result.error ?? (Array.isArray(devices) ? null : "Liste des ordinateurs indisponible."),
     };
   },
 

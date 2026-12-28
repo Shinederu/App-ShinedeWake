@@ -3,7 +3,9 @@
 Frontend Vue/Vite du panel Wake. Il constitue l'interface unique pour
 reveiller une machine, consulter son agent systeme et demander son extinction.
 
-Documentation mise a jour le 2026-10-08.
+Documentation mise à jour le 28 décembre 2026.
+
+Le client Auth garde son état en mémoire et fonctionne aussi lorsque le stockage local est bloqué. Les lectures `status` et `listDevices` demandent une réponse JSON sans déclarer un corps de requête. Chaque réponse Wake doit confirmer `success: true`, y compris pour les commandes. Une liste absente ou mal formée déclenche une erreur de chargement. Les commandes ne sont jamais rejouées automatiquement.
 
 ## Role
 
