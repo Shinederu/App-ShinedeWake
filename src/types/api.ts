@@ -41,6 +41,7 @@ export type WakeAgentGpu = {
 
 export type WakeAgentMetrics = {
   captured_at: string;
+  captured_unix?: number | null;
   cpu_usage_percent: number | null;
   memory_used_mb: number | null;
   memory_total_mb: number | null;
@@ -74,6 +75,7 @@ export type WakeSystemAgent = {
   status: string;
   is_online: boolean;
   last_seen_at: string | null;
+  last_seen_unix?: number | null;
   last_ip: string;
   is_enabled: boolean;
   latest_metrics: WakeAgentMetrics | null;
@@ -134,6 +136,7 @@ export type ApiEnvelope<T> = {
 
 export type WakeStatusResponse = ApiEnvelope<{
   status: WakeStatus;
+  devices?: WakeDevice[];
 }>;
 
 export type WakeDevicesResponse = ApiEnvelope<{

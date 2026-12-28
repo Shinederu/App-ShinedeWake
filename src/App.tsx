@@ -1,4 +1,4 @@
-import { defineComponent, onMounted, onUnmounted, reactive, watch } from "vue";
+import { defineComponent, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { authClient as auth } from "@/lib/authClient";
 import {
   Activity,
@@ -87,7 +87,7 @@ const COMPONENT_OPTIONS: ComponentOption[] = [
   },
   {
     type: "memory",
-    label: "Memoire RAM",
+    label: "Mémoire RAM",
     placeholder: "32 Go DDR5 6000",
     detailsPlaceholder: "2 x 16 Go, EXPO active",
     icon: MemoryStick,
@@ -178,6 +178,7 @@ const EMPTY_FORM: DeviceFormState = {
 };
 
 const AUTO_REFRESH_INTERVAL_MS = 15000;
+const STALE_METRIC_SECONDS = 90;
 
 let componentIdCounter = 0;
 
@@ -190,18 +191,23 @@ const getComponentOption = (type: WakeComponentType): ComponentOption => {
   return COMPONENT_OPTIONS.find((option) => option.type === type) ?? COMPONENT_OPTIONS[COMPONENT_OPTIONS.length - 1];
 };
 
-const dateTime = new Intl.DateTimeFormat("fr-CH", { dateStyle: "medium", timeStyle: "short" });
+const dateTime = new Intl.DateTimeFormat("fr-CH", { dateStyle: "medium", timeStyle: "medium" });
 const gigabytes = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 0 });
+const memory = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 1 });
 const terabytes = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 2 });
 
-const formatDateTime = (value: string | null): string => {
+const formatDateTime = (value: string | null, unix?: number | null): string => {
+  if (typeof unix === "number" && Number.isSafeInteger(unix)) {
+    const instant = new Date(unix * 1000);
+    if (!Number.isNaN(instant.getTime())) return dateTime.format(instant);
+  }
   if (!value) {
     return "Jamais";
   }
 
   const date = new Date(value.replace(" ", "T"));
   if (Number.isNaN(date.getTime())) {
-    return value;
+    return "Date inconnue";
   }
 
   return dateTime.format(date);
@@ -273,24 +279,35 @@ const normalizeAgentKeyInput = (value: string): string => {
     .slice(0, 96);
 };
 
-const formatAgentState = (agent: WakeSystemAgent | null | undefined): string => {
-  if (!agent) {
-    return "Introuvable";
-  }
+const formatAgentState = (key: string, agent: WakeSystemAgent | null): string => {
+  if (!key) return "Non lié";
+  if (!agent) return "Introuvable";
+  if (agent.is_online) return "En ligne";
+  if (agent.status === "stopped") return "Arrêté";
+  if (agent.is_enabled === false || agent.status === "disabled") return "Désactivé";
+  return "Hors ligne";
+};
 
-  if (agent.is_online) {
-    return "Agent en ligne";
-  }
+const formatDuration = (seconds: number | null | undefined) => {
+  if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds < 0) return "Inconnue";
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return `${Math.floor(hours / 24)} j ${hours % 24} h`;
+  if (hours > 0) return `${hours} h ${minutes % 60} min`;
+  return minutes > 0 ? `${minutes} min` : `${seconds} s`;
+};
 
-  if (agent.status === "stopped") {
-    return "Agent arrete";
-  }
-
-  return "Agent hors-ligne";
+// Anchor ages to the server observation, not the browser's timezone or wall clock.
+const metricAgeAtRead = (device: WakeDevice) => {
+  const captured = device.agent?.latest_metrics?.captured_unix;
+  const observed = Date.parse(device.observed_at ?? "");
+  if (typeof captured !== "number" || !Number.isSafeInteger(captured) || !Number.isFinite(observed)) return null;
+  const seconds = Math.floor(observed / 1000) - captured;
+  return seconds < -1 ? null : Math.max(0, seconds);
 };
 
 const formatMetricPercent = (value: number | null | undefined): string => {
-  if (value === null || value === undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
     return "-";
   }
 
@@ -298,14 +315,14 @@ const formatMetricPercent = (value: number | null | undefined): string => {
 };
 
 const formatMemoryUsage = (metrics: WakeAgentMetrics | null | undefined): string => {
-  if (!metrics?.memory_total_mb) {
+  if (!metrics?.memory_total_mb || metrics.memory_used_mb == null) {
     return "-";
   }
 
-  const usedGb = ((metrics.memory_used_mb ?? 0) / 1024).toFixed(1);
-  const totalGb = (metrics.memory_total_mb / 1024).toFixed(1);
+  const usedGb = memory.format(metrics.memory_used_mb / 1024);
+  const totalGb = memory.format(metrics.memory_total_mb / 1024);
 
-  return `${usedGb}/${totalGb} Go`;
+  return `${usedGb} / ${totalGb} Go`;
 };
 
 const formatStorageUsage = (metrics: WakeAgentMetrics | null | undefined): string => {
@@ -393,9 +410,29 @@ export default defineComponent({
       isEditorOpen: false,
       componentToAddType: "processor" as WakeComponentType,
     });
-    let activeLoadId: number | null = null;
-    let loadSequence = 0;
+    let activeRead: AbortController | null = null;
+    let nextRefresh: number | undefined;
     let requestEpoch = 0;
+
+    // One clock updates only the visible measurement labels, never the whole dashboard.
+    const elapsed = ref(0);
+    let ageTimer: number | undefined;
+    const MeasurementAge = ({ device }: { device: WakeDevice }) => {
+      const metrics = device.agent?.latest_metrics;
+      if (!metrics) return <span class="measurement-age">Aucune mesure</span>;
+      const initial = metricAgeAtRead(device);
+      const age = initial === null ? null : initial + elapsed.value;
+      const stale = !device.agent?.is_online || age === null || age > STALE_METRIC_SECONDS;
+      const label = age === null ? "Âge inconnu"
+        : stale ? `Mesure ancienne · ${formatDuration(age)}`
+        : age === 0 ? "Mesure à l’instant" : `Mesure il y a ${formatDuration(age)}`;
+      return (
+        <span class="measurement-age" data-stale={stale}
+          title={formatDateTime(metrics.captured_at, metrics.captured_unix)}>
+          {label}
+        </span>
+      );
+    };
 
     const setForm = (value: DeviceFormState | ((current: DeviceFormState) => DeviceFormState)) => {
       state.form = typeof value === "function" ? value(state.form) : value;
@@ -431,25 +468,30 @@ export default defineComponent({
 
     const invalidateInFlightRequests = () => {
       requestEpoch += 1;
-      activeLoadId = null;
+      window.clearTimeout(nextRefresh);
+      activeRead?.abort();
+      activeRead = null;
     };
 
     const clearDeviceAccess = () => {
+      window.clearInterval(ageTimer);
       state.devices = [];
       state.devicesError = null;
       resetForm();
     };
 
     const loadData = async (showRefreshState = false, showErrors = true) => {
-      if (activeLoadId !== null) {
+      if (activeRead) {
+        if (showRefreshState) {
+          state.isRefreshing = true;
+          state.isLoadingDevices = true;
+        }
         return;
       }
 
-      const loadId = ++loadSequence;
-      const epoch = requestEpoch;
-      const isCurrentLoad = () =>
-        requestEpoch === epoch && activeLoadId === loadId;
-      activeLoadId = loadId;
+      window.clearTimeout(nextRefresh);
+      const read = new AbortController();
+      activeRead = read;
 
       if (showRefreshState) {
         state.isRefreshing = true;
@@ -461,8 +503,8 @@ export default defineComponent({
       }
 
       try {
-        const statusResponse = await wakeApi.getStatus();
-        if (!isCurrentLoad()) {
+        const statusResponse = await wakeApi.getStatus(read.signal);
+        if (read.signal.aborted) {
           return;
         }
 
@@ -485,50 +527,69 @@ export default defineComponent({
         }
 
         // A different account may have signed in on another tab during polling.
-        if (state.status?.user?.id !== statusResponse.data.user?.id) clearDeviceAccess();
-        state.status = statusResponse.data;
+        const { status, devices } = statusResponse.data;
+        if (state.status?.user?.id !== status.user?.id) clearDeviceAccess();
+        state.status = status;
 
-        if (!statusResponse.data.authenticated) {
+        if (!status.authenticated) {
           clearDeviceAccess();
           return;
         }
 
-        if (!statusResponse.data.can_manage_devices) {
+        if (!status.can_manage_devices) {
           resetForm();
         }
-        const shouldLoadDevices = statusResponse.data.can_wake;
-        if (!shouldLoadDevices) {
+        if (!status.can_wake) {
           clearDeviceAccess();
           return;
         }
-        const devicesResponse = await wakeApi.listDevices();
-        if (!isCurrentLoad()) {
+        // Older Wake APIs omit devices. An explicit null or malformed list is an error.
+        const devicesResponse = devices === undefined
+          ? await wakeApi.listDevices(read.signal)
+          : { ok: Array.isArray(devices), data: devices, error: null };
+        if (read.signal.aborted) {
           return;
         }
 
-        if (!devicesResponse.ok || !devicesResponse.data) {
+        if (!devicesResponse.ok || !devicesResponse.data || devicesResponse.data.some(device =>
+          !Number.isSafeInteger(device?.id) || typeof device.name !== "string" ||
+          typeof device.corelink_machine_key !== "string" || !Array.isArray(device.components) ||
+          (device.agent != null && (typeof device.agent.is_online !== "boolean" ||
+            !Array.isArray(device.agent.active_shutdown_jobs)))
+        )) {
           clearDeviceAccess();
-          state.devicesError = devicesResponse.error ?? "Impossible de charger les ordinateurs disponibles.";
+          state.devicesError = devicesResponse.error ?? "Liste des ordinateurs indisponible.";
           if (showErrors) {
             state.notice = {
               kind: "error",
-              text: devicesResponse.error ?? "Impossible de charger les machines autorisees.",
+              text: state.devicesError,
             };
           }
           return;
         }
 
         state.devices = devicesResponse.data;
+        window.clearInterval(ageTimer);
+        elapsed.value = 0;
+        if (state.devices.some(device => device.power_state === "online" && device.agent?.latest_metrics)) {
+          const receivedAt = performance.now();
+          ageTimer = window.setInterval(() => {
+            if (!document.hidden) elapsed.value = Math.floor((performance.now() - receivedAt) / 1000);
+          }, 1000);
+        }
         state.devicesError = null;
         if (state.editingDeviceId !== null && !devicesResponse.data.some((device) => device.id === state.editingDeviceId)) {
           resetForm();
         }
       } finally {
-        if (activeLoadId === loadId) {
-          activeLoadId = null;
+        if (activeRead === read) {
+          activeRead = null;
           state.isBooting = false;
           state.isRefreshing = false;
           state.isLoadingDevices = false;
+          if (state.status?.authenticated && !document.hidden) {
+            nextRefresh = window.setTimeout(refresh, AUTO_REFRESH_INTERVAL_MS);
+          }
         }
       }
     };
@@ -542,17 +603,21 @@ export default defineComponent({
     };
 
     const refresh = () => {
-      if (state.status?.authenticated && !document.hidden && !state.isRefreshing) void loadData(false, false);
+      window.clearTimeout(nextRefresh);
+      // A write always forces a fresh read on completion. Do not race it with a poll.
+      if (state.status?.authenticated && !document.hidden && !state.isRefreshing &&
+          state.activeWakeId === null && state.activeShutdownId === null &&
+          state.deletingDeviceId === null && !state.isSavingDevice) {
+        void loadData(false, false);
+      }
     };
-    let intervalId: number;
     onMounted(() => {
       void loadData();
-      intervalId = window.setInterval(refresh, AUTO_REFRESH_INTERVAL_MS);
       document.addEventListener("visibilitychange", refresh);
     });
     onUnmounted(() => {
       invalidateInFlightRequests();
-      window.clearInterval(intervalId);
+      window.clearInterval(ageTimer);
       document.removeEventListener("visibilitychange", refresh);
     });
     watch(() => state.notice, (message, _, cleanup) => {
@@ -798,7 +863,10 @@ export default defineComponent({
 
       const sortedDevices = [...devices].sort((left, right) =>
         left.sort_order - right.sort_order || left.name.localeCompare(right.name, "fr", { sensitivity: "base" }));
-      const onlineDeviceCount = devices.filter((device) => device.power_state === "online").length;
+      const pingCount = devices.filter((device) => device.power_state === "online").length;
+      const linkedDevices = devices.filter((device) => normalizeAgentKeyInput(device.corelink_machine_key));
+      const agentCount = linkedDevices.filter((device) => device.agent?.is_online).length;
+      const pendingCounts = isLoadingDevices && devices.length === 0;
 
       const accountLabel = status?.is_global_admin
         ? "Admin global"
@@ -825,12 +893,14 @@ export default defineComponent({
                 <span>{accountLabel}</span>
               </div>
               {canWake ? (
-                <div class="online-status-card" aria-label={isLoadingDevices && devices.length === 0 ? "Chargement des ordinateurs" : `${onlineDeviceCount} machines en ligne sur ${devices.length}`}>
-                  <Activity size={18} />
-                  <span>{isLoadingDevices && devices.length === 0 ? "Chargement" : "En ligne"}</span>
-                  <strong>
-                    {isLoadingDevices && devices.length === 0 ? "…" : <>{onlineDeviceCount}/{devices.length}</>}
-                  </strong>
+                <div class="online-status-card" title="Réponses au ping et agents en ligne sur les postes liés">
+                  <Activity size={18} aria-hidden="true" />
+                  <div class="signal-counts">
+                    <span>Ping</span>
+                    <strong>{pendingCounts ? "…" : `${pingCount}/${devices.length}`}</strong>
+                    <span>Agents</span>
+                    <strong>{pendingCounts ? "…" : linkedDevices.length ? `${agentCount}/${linkedDevices.length}` : "—"}</strong>
+                  </div>
                 </div>
               ) : null}
               <button class="icon-button text-button" onClick={() => void loadData(true)} disabled={isRefreshing}>
@@ -951,7 +1021,8 @@ export default defineComponent({
                     const agent = device.agent;
                     const metrics = agent?.latest_metrics;
                     const activeShutdownJobs = agent?.active_shutdown_jobs ?? [];
-                    const isMachineOnline = Boolean(agent?.is_online || device.power_state === "online");
+                    const agentOnline = Boolean(agentKey && agent?.is_online);
+                    const isMachineOnline = agentOnline || device.power_state === "online";
                     const shutdownInProgress = activeShutdownId === device.id || activeShutdownJobs.length > 0;
                     const canShutdownWithAgent = Boolean(
                       canShutdown &&
@@ -975,16 +1046,21 @@ export default defineComponent({
 
                     return (
                       <article key={device.id} class={`device-card ${device.is_enabled ? "" : "is-disabled"}`}>
-                        <div class="device-status-rail" data-state={device.power_state} />
+                        <div class="device-status-rail" data-state={agentOnline && device.power_state !== "online" ? "unknown" : device.power_state} />
                         <div class="device-card-main">
                           <div class="device-title-row">
                             <div>
                               <h3>{device.name}</h3>
-                              <p>{device.description || "Aucune note materiel."}</p>
+                              <p>{device.description || "Aucune description."}</p>
                             </div>
-                            <span class={`state-badge state-${device.power_state}`}>
-                              {formatPowerStateLabel(device.power_state)}
-                            </span>
+                            <div class="device-signals">
+                              <span class={`state-badge state-${device.power_state}`}>
+                                Ping · <span>{formatPowerStateLabel(device.power_state)}</span>
+                              </span>
+                              <span class={`state-badge ${!agentKey ? "state-unlinked" : agentOnline ? "state-online" : "state-unknown"}`}>
+                                Agent · <span>{formatAgentState(agentKey, agent)}</span>
+                              </span>
+                            </div>
                           </div>
 
                           <div class="device-facts">
@@ -1006,9 +1082,9 @@ export default defineComponent({
                             </div>
                           </div>
 
-                          <p class="helper-note">
-                            Ping · {formatDateTime(device.observed_at ?? null)}
-                            {agentKey && " • Dernier signal agent · " + formatDateTime(agent?.last_seen_at ?? null)}
+                          <p class="helper-note device-observations">
+                            <span>Ping · {formatDateTime(device.observed_at ?? null)}</span>
+                            {agentKey && <span>Dernier signal agent · {formatDateTime(agent?.last_seen_at ?? null, agent?.last_seen_unix)}</span>}
                           </p>
                           {device.components.length > 0 ? (
                             <div class="hardware-list">
@@ -1029,7 +1105,7 @@ export default defineComponent({
                               })}
                             </div>
                           ) : (
-                            <div class="hardware-empty">Aucun composant renseigne.</div>
+                            <div class="hardware-empty">Aucun composant renseigné.</div>
                           )}
 
                           {device.power_state_reason ? (
@@ -1040,12 +1116,10 @@ export default defineComponent({
                             <div class="agent-panel">
                               <div class="agent-panel-head">
                                 <div>
-                                  <span>Agent systeme</span>
+                                  <span>Agent système</span>
                                   <strong>{agent?.display_name ?? agentKey}</strong>
                                 </div>
-                                <span class={`state-badge ${agent?.is_online ? "state-online" : "state-unknown"}`}>
-                                  {formatAgentState(agent)}
-                                </span>
+                                {agent && <MeasurementAge device={device} />}
                               </div>
 
                               {agent ? (
@@ -1068,11 +1142,11 @@ export default defineComponent({
                                       <strong>{formatStorageUsage(metrics)}</strong>
                                     </div>
                                     <div>
-                                      <span>Vu</span>
-                                      <strong>{formatDateTime(agent.last_seen_at)}</strong>
+                                      <span>Durée d’activité</span>
+                                      <strong>{formatDuration(metrics?.uptime_seconds)}</strong>
                                     </div>
                                     <div>
-                                      <span>Arrets actifs</span>
+                                      <span>Arrêts actifs</span>
                                       <strong>{activeShutdownJobs.length}</strong>
                                     </div>
                                   </div>
@@ -1086,7 +1160,7 @@ export default defineComponent({
                                   ) : null}
                                 </>
                               ) : (
-                                <p class="helper-note">Aucun agent ne correspond encore a cette cle de liaison.</p>
+                                <p class="helper-note">Aucun agent ne correspond à cette clé de liaison.</p>
                               )}
                             </div>
                           ) : null}
@@ -1099,8 +1173,8 @@ export default defineComponent({
                             title={
                               isMachineOnline && !canShutdownWithAgent && !shutdownInProgress
                                 ? canShutdown
-                                  ? "L'agent systeme doit etre en ligne pour eteindre cette machine."
-                                  : "Ce compte n'a pas le droit d'eteindre les machines."
+                                  ? "L’agent système doit être en ligne pour éteindre cette machine."
+                                  : "Ce compte n’a pas le droit d’éteindre les machines."
                                 : undefined
                             }
                             onClick={() => {

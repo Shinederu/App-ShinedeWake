@@ -49,15 +49,22 @@ const getErrorMessage = (payload: unknown, fallback: string): string => {
   return fallback;
 };
 
-const request = async <T>(method: string, action: string, payload?: Record<string, unknown>): Promise<ApiResult<T>> => {
+const request = async <T>(
+  method: string,
+  action: string,
+  payload?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<ApiResult<T>> => {
   const url = new URL(API_BASE);
   url.searchParams.set("action", action);
+  if (action === "status") url.searchParams.set("include", "devices");
 
   let response: Response;
 
   try {
     response = await fetch(url.toString(), {
       method,
+      signal,
       credentials: "include",
       cache: "no-store",
       headers: method === "GET"
@@ -100,20 +107,20 @@ const request = async <T>(method: string, action: string, payload?: Record<strin
 };
 
 export const wakeApi = {
-  async getStatus(): Promise<ApiResult<WakeStatus>> {
-    const result = await request<WakeStatusResponse>("GET", "status");
-    const status = result.data?.data?.status ?? null;
+  async getStatus(signal: AbortSignal): Promise<ApiResult<{ status: WakeStatus; devices?: WakeDevice[] }>> {
+    const result = await request<WakeStatusResponse>("GET", "status", undefined, signal);
+    const snapshot = result.data?.data;
 
     return {
       ok: result.ok,
       status: result.status,
-      data: status,
+      data: snapshot?.status ? snapshot : null,
       error: result.error,
     };
   },
 
-  async listDevices(): Promise<ApiResult<WakeDevice[]>> {
-    const result = await request<WakeDevicesResponse>("GET", "listDevices");
+  async listDevices(signal: AbortSignal): Promise<ApiResult<WakeDevice[]>> {
+    const result = await request<WakeDevicesResponse>("GET", "listDevices", undefined, signal);
     const devices = result.data?.data?.devices;
 
     return {

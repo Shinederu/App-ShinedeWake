@@ -335,6 +335,19 @@ legend {
   color: var(--text);
 }
 
+.signal-counts {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: 1px 10px;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-counts strong {
+  text-align: right;
+}
+
 .notice {
   margin-bottom: 18px;
   padding: 12px 14px;
@@ -468,7 +481,34 @@ legend {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+.device-title-row h3 {
+  overflow-wrap: anywhere;
+}
+
+.device-signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.device-signals .state-badge {
+  gap: 4px;
+}
+
+.device-observations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+
+.state-unlinked {
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border-color: var(--line);
 }
 
 .device-title-row p {
@@ -602,12 +642,24 @@ legend {
   min-width: 0;
 }
 
-.agent-panel-head span,
+.agent-panel-head > div span,
 .agent-facts span {
   color: var(--text-muted);
   font-size: 0.78rem;
   font-weight: 800;
   text-transform: uppercase;
+}
+
+.measurement-age {
+  color: var(--blue);
+  font-size: 0.86rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.measurement-age[data-stale="true"] {
+  color: var(--warning);
 }
 
 .agent-panel-head strong,
@@ -656,6 +708,11 @@ legend {
 
 .device-actions .icon-button {
   width: 100%;
+}
+
+.device-actions .icon-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .component-add-row {
@@ -851,6 +908,10 @@ legend {
   .user-row,
   .access-add-panel {
     grid-template-columns: 1fr;
+  }
+
+  .agent-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1064,8 +1125,12 @@ legend {
     gap: 8px;
   }
 
-  .device-title-row > div {
+  .device-title-row > div:first-child {
     flex: 1 1 140px;
+  }
+
+  .device-signals {
+    width: 100%;
   }
 
   .agent-panel {

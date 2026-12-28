@@ -5,7 +5,7 @@ Wake est l'interface unique pour le reveil, l'observation de l'agent systeme et
 l'arret controle des machines. Le projet doit rester deployable dans
 `P:\PROD\ShinedeWake` uniquement sous forme d'artefacts `dist\`.
 
-Documentation mise a jour le 2026-10-08.
+Documentation mise à jour le 28 décembre 2026.
 
 ## Lecture de demarrage
 
@@ -107,7 +107,9 @@ La liaison technique reste stockee dans `corelink_machine_key` pour compatibilit
 DB, mais l'interface emploie les termes `Agent systeme` et `Cle de liaison
 agent`.
 
-`listDevices` fournit directement `device.agent`, avec:
+`status&include=devices` fournit la session et la liste filtrée en une lecture.
+Une ancienne API sans `data.devices` conserve le repli sur `listDevices`.
+Chaque fiche fournit `device.agent` avec
 
 - etat et derniere presence;
 - dernieres metriques CPU, RAM, GPU, disques et uptime;
@@ -120,8 +122,10 @@ lie est en ligne et si aucun arret n'est deja actif. Ne pas reintegrer un client
 Corelink separe ni les actions veille, redemarrage ou mesure sans demande
 explicite.
 
-Le panneau Agent systeme du desktop doit rester entierement masque lorsque
-`device.power_state` n'est pas strictement `online`. Le stockage est affiche en
+Les deux indicateurs « Ping » et « Agent » restent visibles indépendamment sur chaque fiche.
+Le panneau détaillé reste masqué si le ping n’est pas strictement `online`.
+La durée d’activité correspond à la dernière mesure. L’âge repose sur
+`observed_at` et `captured_unix` et ne décide d’aucune permission. Le stockage est affiche en
 `utilise / total`, en Go sous 1 To et en To a partir de 1 To.
 
 ## PWA unique et compatibilite mobile
@@ -160,12 +164,11 @@ afficher prematurement une liste vide ni animer le polling silencieux.
 
 ## Temps reel
 
-- Rafraichissement HTTP silencieux toutes les 15 secondes quand l'onglet est
-  visible.
+- Rafraîchissement HTTP silencieux 15 secondes après la dernière lecture terminée, onglet visible.
 - Les publications Mercure Wake sont suspendues tant qu'un contrat d'abonnement
   par ordinateur n'existe pas. Le frontend ne s'y abonne pas.
-- Toute future integration Mercure doit garder une resynchronisation HTTP via
-  `status` et `listDevices`.
+- Toute future intégration Mercure doit garder la resynchronisation HTTP via
+  `status&include=devices` et le repli de compatibilité.
 
 ## Verifications
 

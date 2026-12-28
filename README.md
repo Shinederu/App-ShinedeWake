@@ -5,7 +5,7 @@ reveiller une machine, consulter son agent systeme et demander son extinction.
 
 Documentation mise à jour le 28 décembre 2026.
 
-Le client Auth garde son état en mémoire et fonctionne aussi lorsque le stockage local est bloqué. Les lectures `status` et `listDevices` demandent une réponse JSON sans déclarer un corps de requête. Chaque réponse Wake doit confirmer `success: true`, y compris pour les commandes. Une liste absente ou mal formée déclenche une erreur de chargement. Les commandes ne sont jamais rejouées automatiquement.
+Le client Auth garde son état en mémoire et fonctionne aussi lorsque le stockage local est bloqué. Chaque lecture du tableau passe par `status&include=devices`. Une ancienne API qui omet la liste entraîne une lecture de compatibilité via `listDevices` pour les comptes autorisés. Une liste vide est valide. Une liste explicitement nulle ou mal formée déclenche une erreur et efface les fiches. Chaque réponse Wake doit confirmer `success: true`, y compris pour les commandes. Aucune commande n’est rejouée automatiquement.
 
 ## Role
 
@@ -36,10 +36,21 @@ explicites conservent les fiches visibles pendant l'attente; le polling reste
 sans animation. Un echec de chargement est distingue d'une liste vide avec un
 bouton de nouvelle tentative. L'animation respecte la reduction des mouvements.
 
-Le panneau d'etat de l'agent systeme et ses metriques n'est affiche que lorsque
-l'etat de puissance Wake de la machine vaut `online`. Le stockage courant est
-presente sous la forme `utilise / total`, en Go sous 1 To et en To a partir de
-1 To.
+Le compteur « Ping » indique les postes qui répondent parmi les fiches visibles.
+« Agents » compte les agents en ligne parmi les postes ayant une clé de liaison.
+Chaque fiche distingue les deux signaux. Une absence de réponse réseau reste
+compatible avec un agent actif et un arrêt autorisé. Un ping positif à lui seul
+ne permet jamais de demander un arrêt.
+
+Le panneau détaillé apparaît si le ping est positif et une clé est configurée.
+Il affiche la durée de fonctionnement au moment de la dernière mesure et
+l’ancienneté de celle-ci. L’âge initial provient de `observed_at` et de
+`agent.latest_metrics.captured_unix` (secondes), indépendamment du fuseau et
+de l’horloge du navigateur. Une horloge locale actualise ensuite les libellés
+sans requête supplémentaire. Le panneau signale une mesure ancienne au-delà
+de 90 secondes ou si l’agent est hors ligne. Ce repère visuel ne décide
+d’aucune permission. Une date absente ou incohérente donne « Âge inconnu ».
+Le stockage s’affiche en Go sous 1 To, puis en To, avec l’espace utilisé et total.
 
 Le navigateur appelle uniquement l'API Wake pour les fonctions machine. Il ne
 fait jamais de Wake-on-LAN directement, ne se connecte pas a MySQL et n'appelle
@@ -100,8 +111,8 @@ retires: un client Corelink separe recreerait deux autorites dans l'interface.
 
 Wake:
 
-- `GET https://api.shinederu.ch/wake/?action=status`
-- `GET https://api.shinederu.ch/wake/?action=listDevices`
+- `GET https://api.shinederu.ch/wake/?action=status&include=devices` pour la session, les droits et la liste filtrée
+- `GET https://api.shinederu.ch/wake/?action=listDevices` uniquement si une ancienne API omet `data.devices`
 - `POST https://api.shinederu.ch/wake/?action=wakeDevice`
 - `POST https://api.shinederu.ch/wake/?action=shutdownDevice`
 - `POST https://api.shinederu.ch/wake/?action=createDevice`
@@ -120,7 +131,7 @@ le cookie de session `sid`.
 
 ## Contrat appareil et agent systeme
 
-`listDevices` fournit les champs Wake historiques, puis un champ `agent`:
+`data.devices` contient les mêmes fiches que `listDevices`. Chaque fiche expose les champs Wake et un champ `agent`.
 
 ```json
 {
@@ -128,14 +139,17 @@ le cookie de session `sid`.
   "name": "BooTao",
   "corelink_machine_key": "bootao",
   "power_state": "online",
+  "observed_at": "2026-07-30T12:00:04+02:00",
   "agent": {
     "machine_key": "bootao",
     "display_name": "BooTao",
     "status": "online",
     "is_online": true,
     "last_seen_at": "2026-07-30 12:00:00",
+    "last_seen_unix": 1785405600,
     "latest_metrics": {
       "captured_at": "2026-07-30 12:00:00",
+      "captured_unix": 1785405600,
       "cpu_usage_percent": 18.2,
       "memory_used_mb": 8192,
       "memory_total_mb": 32768,
@@ -216,9 +230,9 @@ Le frontend ne s'abonne pas encore a Mercure.
 
 Etat actuel:
 
-- rafraichissement HTTP silencieux toutes les 15 secondes quand l'onglet est
-  visible;
-- resynchronisation unique via `status` et `listDevices`;
+- rafraîchissement silencieux 15 secondes après la fin de la lecture précédente quand l’onglet est visible et la session active,
+- relecture au retour au premier plan, sans chevauchement avec une lecture en cours,
+- annulation des anciennes lectures lors d’un changement de session ou de la relecture après commande,
 - publications Mercure Wake suspendues tant qu'un contrat d'abonnement
   respectant les droits par ordinateur n'est pas disponible.
 
@@ -291,7 +305,9 @@ Le client Auth commun est livré dans `packages/` et verrouillé par le lockfile
 
 Vue 3, TSX via `@vitejs/plugin-vue-jsx`, TypeScript strict, Vite et Lucide Vue.
 Exécuter `npm ci`, `npm run build`, `npm run test:pwa` et `npm run test:ui`.
-Le dernier test utilise Chromium avec toutes les requêtes simulées. `CHROME_BIN`
+Les tests d’interface utilisent Chromium avec toutes les requêtes simulées.
+Ils couvrent les deux contrats d’API, les signaux contradictoires, le passage
+à une mesure ancienne, les requêtes lentes et le retrait des droits. `CHROME_BIN`
 permet de sélectionner un exécutable déjà installé. Le reçu de commande
 reste distinct du ping et du dernier signal de l’agent. Un ping sans réponse
 ne prouve pas l’extinction.
@@ -323,6 +339,7 @@ dans un `.env` frontend.
 cd P:\DEV\GitHub\App-ShinedeWake
 npm run build
 npm run test:pwa
+npm run test:ui
 node --check dist\sw.js
 node --check public\mobile\sw.js
 git -c safe.directory=* diff --check
@@ -332,7 +349,7 @@ rg -n "password|passwd|secret|BEGIN (RSA|OPENSSH|PRIVATE)|api_key|token" P:\DEV\
 Smoke test manuel apres deploiement:
 
 1. ouvrir `https://wake.shinederu.ch`;
-2. verifier la connexion et les flags `status`;
+2. vérifier la connexion, les droits et les fiches dans une seule réponse `status&include=devices` sur copie isolée,
 3. verifier la liste et le panneau `Agent systeme`;
 4. reveiller une machine autorisee;
 5. demander l'arret d'une machine liee et en ligne;
